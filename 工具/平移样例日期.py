@@ -7,7 +7,8 @@
 
 规则：
 - 只改开头属性里有 `sample: true` 的笔记，真实笔记一律不碰。
-- 基准日记在 `我/关于我.md` 的 `about_sample_anchor`，平移后改成今天，所以重复运行是安全的。
+- 基准日记在 `工具/样例基准日.txt`，平移后改成今天，所以重复运行是安全的。
+- 删掉全部样例时，把 `工具/样例基准日.txt` 一起删掉。
 - 笔记里所有 YYYY-MM-DD 形式的日期都加上同样的天数（含正文里的记录日期）。
 - 年份是 1900 的生日（只知道月日）不改。
 没有 Python 的电脑，AI 可以按同样规则手工修改。
@@ -18,9 +19,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ABOUT = ROOT / "我" / "关于我.md"
+ANCHOR_FILE = ROOT / "工具" / "样例基准日.txt"
 DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
-ANCHOR = re.compile(r"^about_sample_anchor:\s*(\d{4}-\d{2}-\d{2})\s*$", re.M)
 
 
 def is_sample(text: str) -> bool:
@@ -31,12 +31,10 @@ def is_sample(text: str) -> bool:
 
 
 def main() -> int:
-    about = ABOUT.read_text(encoding="utf-8")
-    m = ANCHOR.search(about)
-    if not m:
-        print("没找到样例基准日（about_sample_anchor），可能样例已经删掉了，不用平移。")
+    if not ANCHOR_FILE.exists():
+        print("没找到样例基准日，可能样例已经删掉了，不用平移。")
         return 0
-    anchor = dt.date.fromisoformat(m.group(1))
+    anchor = dt.date.fromisoformat(ANCHOR_FILE.read_text(encoding="utf-8").strip())
     today = dt.date.today()
     shift = (today - anchor).days
     print(f"样例基准日 {anchor}，今天 {today}，平移 {shift} 天。")
@@ -60,11 +58,10 @@ def main() -> int:
         if not is_sample(text):
             continue
         new = DATE.sub(bump, text)
-        if path == ABOUT:
-            new = ANCHOR.sub(f"about_sample_anchor: {today.isoformat()}", new)
         if new != text:
             path.write_text(new, encoding="utf-8")
             changed += 1
+    ANCHOR_FILE.write_text(today.isoformat() + "\n", encoding="utf-8")
     print(f"改了 {changed} 篇样例笔记。")
     return 0
 
