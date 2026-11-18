@@ -14,7 +14,7 @@
 可选参数：
     --path <文件夹>   不用默认位置时指定历史记录所在文件夹
     --days 90         只看最近多少天（默认 90）
-    --out <文件夹>    摘录放哪（默认系统临时目录下的“第二大脑-历史摘录”）
+    --out <文件夹>    摘录放哪（默认系统临时目录下的“第二大脑-历史摘录/<来源>”，不同来源互不覆盖）
     --skip <文件夹>   跳过在这个文件夹里进行的对话（默认跳过第二大脑自己）
 """
 import argparse
@@ -185,7 +185,7 @@ def main() -> int:
     ap.add_argument("export", nargs="?", help="网页版导出包（zip）或 conversations.json")
     ap.add_argument("--path")
     ap.add_argument("--days", type=int, default=90)
-    ap.add_argument("--out", default=str(pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录"))
+    ap.add_argument("--out")
     ap.add_argument("--skip", default=str(SECOND_BRAIN))
     args = ap.parse_args()
 
@@ -207,7 +207,7 @@ def main() -> int:
         data = load_export(pathlib.Path(src).expanduser())
         convs = from_chatgpt(data) if args.source == "chatgpt" else from_claude_web(data)
 
-    out = pathlib.Path(args.out).expanduser()
+    out = pathlib.Path(args.out).expanduser() if args.out else pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录" / args.source
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.md"):
         old.unlink()
@@ -241,10 +241,10 @@ def main() -> int:
 
     print(f"整理了 {kept} 段对话（最近 {args.days} 天），放在：{out}")
     if skipped_old:
-        print(f"更早的 {skipped_old} 段没整理；要看更早的，加 --days 365。")
+        print(f"更早的 {skipped_old} 段没整理；要看更早的，把 --days 调大（例如 --days {max(365, args.days * 2)}）。")
     if skipped_self:
         print(f"在第二大脑文件夹里进行的 {skipped_self} 段已跳过。")
-    print("用完请删掉这个摘录文件夹。")
+    print("用完请删掉整个“第二大脑-历史摘录”文件夹。")
     return 0
 
 
