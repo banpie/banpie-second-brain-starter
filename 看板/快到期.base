@@ -23,6 +23,8 @@ properties:
 views:
   - type: table
     name: 要处理的
+    columnSize:
+      note.deadline_expires: 120
     filters:
       or:
         - formula.状况 == "已过期"
@@ -40,6 +42,8 @@ views:
         direction: ASC
   - type: table
     name: 按类型
+    columnSize:
+      note.deadline_expires: 120
     groupBy:
       property: deadline_type
       direction: ASC
@@ -50,6 +54,8 @@ views:
       - deadline_owner
   - type: table
     name: 全部按到期日
+    columnSize:
+      note.deadline_expires: 120
     order:
       - file.name
       - deadline_type

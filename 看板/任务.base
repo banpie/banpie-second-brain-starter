@@ -21,6 +21,8 @@ properties:
 views:
   - type: table
     name: 没做完的
+    columnSize:
+      note.task_due: 120
     filters:
       and:
         - task_status != "已完成"
@@ -38,6 +40,8 @@ views:
         direction: ASC
   - type: table
     name: 已过期
+    columnSize:
+      note.task_due: 120
     filters:
       and:
         - task_status != "已完成"
@@ -54,6 +58,8 @@ views:
         direction: ASC
   - type: table
     name: 按分类
+    columnSize:
+      note.task_due: 120
     groupBy:
       property: task_area
       direction: ASC
@@ -64,6 +70,8 @@ views:
       - task_next
   - type: table
     name: 全部
+    columnSize:
+      note.task_due: 120
     order:
       - file.name
       - task_status

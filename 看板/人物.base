@@ -24,6 +24,8 @@ properties:
 views:
   - type: table
     name: 全部人
+    columnSize:
+      note.person_last_contact: 120
     order:
       - file.name
       - person_relation
@@ -34,6 +36,8 @@ views:
       - person_care
   - type: table
     name: 该联系了
+    columnSize:
+      note.person_last_contact: 120
     filters:
       and:
         - person_contact_every_days.isEmpty() == false
