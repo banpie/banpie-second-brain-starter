@@ -1,0 +1,61 @@
+filters:
+  and:
+    - file.inFolder("有期限的东西")
+formulas:
+  还剩天数: 'if(deadline_expires.isEmpty() == false, ((number(date(deadline_expires)) - number(today())) / 86400000).floor(), null)'
+  提前提醒: 'if(deadline_remind_days.isEmpty() == false, number(deadline_remind_days), if(deadline_type == "证件", 90, if(deadline_type == "保单", 30, if(deadline_type == "合同", 45, if(deadline_type == "会员", 7, 30)))))'
+  状况: 'if(deadline_status == "已续" || deadline_status == "已结束", "不用管", if(deadline_expires.isEmpty(), "缺到期日", if(formula.还剩天数 < 0, "已过期", if(formula.还剩天数 <= formula.提前提醒, "快到期", "还早"))))'
+properties:
+  file.name:
+    displayName: 东西
+  note.deadline_type:
+    displayName: 类型
+  note.deadline_expires:
+    displayName: 到期日
+  formula.还剩天数:
+    displayName: 还剩天数
+  formula.状况:
+    displayName: 状况
+  note.deadline_owner:
+    displayName: 是谁的
+  note.deadline_next:
+    displayName: 到期怎么办
+views:
+  - type: table
+    name: 要处理的
+    filters:
+      or:
+        - formula.状况 == "已过期"
+        - formula.状况 == "快到期"
+        - formula.状况 == "缺到期日"
+    order:
+      - file.name
+      - formula.状况
+      - deadline_expires
+      - formula.还剩天数
+      - deadline_owner
+      - deadline_next
+    sort:
+      - property: deadline_expires
+        direction: ASC
+  - type: table
+    name: 按类型
+    groupBy:
+      property: deadline_type
+      direction: ASC
+    order:
+      - file.name
+      - deadline_expires
+      - formula.状况
+      - deadline_owner
+  - type: table
+    name: 全部按到期日
+    order:
+      - file.name
+      - deadline_type
+      - deadline_expires
+      - formula.还剩天数
+      - formula.状况
+    sort:
+      - property: deadline_expires
+        direction: ASC
