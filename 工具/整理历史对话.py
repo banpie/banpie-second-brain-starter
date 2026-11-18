@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""把历史 AI 对话整理成好读的摘录，供 AI 从中挑出要记进第二大脑的事。
+
+只读不改原记录；摘录写到一个临时文件夹，用完由 AI 删掉。
+不保存图片、附件、工具调用，只留“我说的话”和“AI 的文字回答”。
+长串数字（疑似证件号、卡号）只留末 4 位，“密码：xxx”会被遮住。
+
+用法：
+    python3 工具/整理历史对话.py codex                     # 本机 Codex 的历史
+    python3 工具/整理历史对话.py claude-code               # 本机 Claude Code / Claude 桌面端 Code 的历史
+    python3 工具/整理历史对话.py workbuddy                 # 本机 WorkBuddy 的历史
+    python3 工具/整理历史对话.py chatgpt  <导出包或 conversations.json>
+    python3 工具/整理历史对话.py claude-web <导出包或 conversations.json>
+可选参数：
+    --path <文件夹>   不用默认位置时指定历史记录所在文件夹
+    --days 90         只看最近多少天（默认 90）
+    --out <文件夹>    摘录放哪（默认系统临时目录下的“第二大脑-历史摘录”）
+    --skip <文件夹>   跳过在这个文件夹里进行的对话（默认跳过第二大脑自己）
+"""
+import argparse
+import datetime as dt
+import json
+import pathlib
+import re
+import tempfile
+import zipfile
+
+HOME = pathlib.Path.home()
+DEFAULT_DIRS = {
+    "codex": HOME / ".codex" / "sessions",
+    "claude-code": HOME / ".claude" / "projects",
+    "workbuddy": HOME / ".workbuddy" / "projects",
+}
+SECOND_BRAIN = pathlib.Path(__file__).resolve().parent.parent
+MAX_CHARS = 1500
+
+LONG_NUM = re.compile(r"(?<![0-9A-Za-z])([0-9A-Za-z]{5,})([0-9]{4})(?![0-9A-Za-z])")
+PASSWORD = re.compile(r"(密码|口令|password|passwd|pwd)(\s*(?:[:：=]|是|为)\s*)([!-~]+)", re.I)
+NOISE = re.compile(r"^\s*(<[a-z_-]+[ >]|# AGENTS\.md|<environment_context|<user_instructions|<system-reminder|<command-)", re.I)
+
+
+def clean(text: str) -> str:
+    def mask(m: re.Match) -> str:
+        body = m.group(1)
+        if sum(ch.isdigit() for ch in body) < 8:  # 普通单词、日期、金额不遮
+            return m.group(0)
+        return "*" * len(body) + m.group(2)
+
+    text = PASSWORD.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
+    text = LONG_NUM.sub(mask, text)
+    text = text.strip()
+    if len(text) > MAX_CHARS:
+        text = text[:MAX_CHARS] + "……（后面省略）"
+    return text
+
+
+def parse_time(value):
+    if value is None:
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            return dt.datetime.fromtimestamp(value / 1000 if value > 1e11 else value, dt.timezone.utc)
+        return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, OSError):
+        return None
+
+
+def texts_of(content, kinds=("text", "input_text", "output_text")):
+    if isinstance(content, str):
+        return [content]
+    out = []
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, str):
+                out.append(part)
+            elif isinstance(part, dict) and part.get("type") in kinds and isinstance(part.get("text"), str):
+                out.append(part["text"])
+    return out
+
+
+def read_jsonl(path: pathlib.Path):
+    with path.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+
+# ---------- 各家格式 ----------
+
+def from_codex(path: pathlib.Path):
+    conv = {"title": "", "time": None, "cwd": "", "turns": []}
+    for d in read_jsonl(path):
+        p = d.get("payload") if isinstance(d.get("payload"), dict) else {}
+        if d.get("type") == "session_meta":
+            conv["cwd"] = p.get("cwd", "")
+            conv["time"] = parse_time(p.get("timestamp") or d.get("timestamp"))
+        elif d.get("type") == "response_item" and p.get("type") == "message" and p.get("role") in ("user", "assistant"):
+            for t in texts_of(p.get("content")):
+                conv["turns"].append((p["role"], t))
+    conv["time"] = conv["time"] or parse_time(path.stat().st_mtime)
+    return conv
+
+
+def from_claude_code(path: pathlib.Path):
+    conv = {"title": "", "time": None, "cwd": "", "turns": []}
+    for d in read_jsonl(path):
+        if d.get("type") == "summary" and d.get("summary"):
+            conv["title"] = conv["title"] or d["summary"]
+        if d.get("type") not in ("user", "assistant") or d.get("isMeta") or d.get("isSidechain"):
+            continue
+        conv["cwd"] = conv["cwd"] or d.get("cwd", "")
+        conv["time"] = conv["time"] or parse_time(d.get("timestamp"))
+        msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+        for t in texts_of(msg.get("content"), kinds=("text",)):
+            conv["turns"].append((d["type"], t))
+    conv["time"] = conv["time"] or parse_time(path.stat().st_mtime)
+    return conv
+
+
+def from_workbuddy(path: pathlib.Path):
+    conv = {"title": "", "time": None, "cwd": "", "turns": []}
+    for d in read_jsonl(path):
+        if d.get("type") == "ai-title" and d.get("aiTitle"):
+            conv["title"] = d["aiTitle"]
+        if d.get("type") != "message" or d.get("role") not in ("user", "assistant"):
+            continue
+        conv["cwd"] = conv["cwd"] or d.get("cwd", "")
+        conv["time"] = conv["time"] or parse_time(d.get("timestamp"))
+        for t in texts_of(d.get("content")):
+            conv["turns"].append((d["role"], t))
+    conv["time"] = conv["time"] or parse_time(path.stat().st_mtime)
+    return conv
+
+
+def load_export(path: pathlib.Path):
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as zf:
+            name = next((n for n in zf.namelist() if n.endswith("conversations.json")), None)
+            if not name:
+                raise SystemExit("压缩包里没找到 conversations.json，确认是不是官方导出包。")
+            return json.loads(zf.read(name).decode("utf-8"))
+    if path.is_dir():
+        path = path / "conversations.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def from_chatgpt(data):
+    for c in data:
+        turns = []
+        nodes = [n for n in (c.get("mapping") or {}).values() if isinstance(n, dict) and n.get("message")]
+        nodes.sort(key=lambda n: n["message"].get("create_time") or 0)
+        for n in nodes:
+            m = n["message"]
+            role = (m.get("author") or {}).get("role")
+            content = m.get("content") or {}
+            if role not in ("user", "assistant") or content.get("content_type") not in ("text", None):
+                continue
+            for part in content.get("parts") or []:
+                if isinstance(part, str) and part.strip():
+                    turns.append((role, part))
+        yield {"title": c.get("title") or "", "time": parse_time(c.get("create_time")), "cwd": "", "turns": turns}
+
+
+def from_claude_web(data):
+    for c in data:
+        turns = []
+        for m in c.get("chat_messages") or []:
+            role = "user" if m.get("sender") == "human" else "assistant"
+            parts = texts_of(m.get("content"), kinds=("text",)) or [m.get("text") or ""]
+            for t in parts:
+                if t.strip():
+                    turns.append((role, t))
+        yield {"title": c.get("name") or "", "time": parse_time(c.get("created_at")), "cwd": "", "turns": turns}
+
+
+LOCAL = {"codex": (from_codex, "*.jsonl"), "claude-code": (from_claude_code, "*.jsonl"), "workbuddy": (from_workbuddy, "*.jsonl")}
+NAMES = {"codex": "Codex", "claude-code": "Claude Code", "workbuddy": "WorkBuddy", "chatgpt": "ChatGPT 网页版", "claude-web": "Claude 网页版"}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="整理历史 AI 对话为摘录")
+    ap.add_argument("source", choices=sorted(NAMES))
+    ap.add_argument("export", nargs="?", help="网页版导出包（zip）或 conversations.json")
+    ap.add_argument("--path")
+    ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--out", default=str(pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录"))
+    ap.add_argument("--skip", default=str(SECOND_BRAIN))
+    args = ap.parse_args()
+
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
+    skip = str(pathlib.Path(args.skip).resolve())
+
+    if args.source in LOCAL:
+        parser, pattern = LOCAL[args.source]
+        root = pathlib.Path(args.path).expanduser() if args.path else DEFAULT_DIRS[args.source]
+        if not root.exists():
+            print(f"没找到 {NAMES[args.source]} 的历史记录（{root}）。这台电脑可能没用过它，或者它放在别处。")
+            return 1
+        convs = (parser(p) for p in sorted(root.rglob(pattern)))
+    else:
+        src = args.export or args.path
+        if not src:
+            print("网页版要先导出数据，再把导出包的位置告诉我。")
+            return 1
+        data = load_export(pathlib.Path(src).expanduser())
+        convs = from_chatgpt(data) if args.source == "chatgpt" else from_claude_web(data)
+
+    out = pathlib.Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("*.md"):
+        old.unlink()
+
+    kept = skipped_old = skipped_self = 0
+    for conv in convs:
+        when = conv["time"]
+        if when and when.tzinfo is None:
+            when = when.replace(tzinfo=dt.timezone.utc)
+        if when and when < since:
+            skipped_old += 1
+            continue
+        if conv["cwd"] and str(pathlib.Path(conv["cwd"]).resolve()).startswith(skip):
+            skipped_self += 1
+            continue
+        turns = [(r, clean(t)) for r, t in conv["turns"] if t.strip() and not NOISE.match(t)]
+        if not any(r == "user" for r, _ in turns):
+            continue
+        kept += 1
+        day = when.astimezone().strftime("%Y-%m-%d") if when else "日期不明"
+        title = conv["title"] or next(t for r, t in turns if r == "user")[:30].replace("\n", " ")
+        lines = [f"# {title}", "", f"- 来源：{NAMES[args.source]}", f"- 日期：{day}"]
+        if conv["cwd"]:
+            lines.append(f"- 当时所在文件夹：{conv['cwd']}")
+        lines.append("")
+        for role, text in turns:
+            lines.append(("**我**：" if role == "user" else "**AI**：") + text)
+            lines.append("")
+        safe = re.sub(r'[\\/:*?"<>|\n]', "_", title)[:40]
+        (out / f"{day}_{kept:04d}_{safe}.md").write_text("\n".join(lines), encoding="utf-8")
+
+    print(f"整理了 {kept} 段对话（最近 {args.days} 天），放在：{out}")
+    if skipped_old:
+        print(f"更早的 {skipped_old} 段没整理；要看更早的，加 --days 365。")
+    if skipped_self:
+        print(f"在第二大脑文件夹里进行的 {skipped_self} 段已跳过。")
+    print("用完请删掉这个摘录文件夹。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
