@@ -14,6 +14,8 @@ properties:
     displayName: 还剩天数
   note.task_area:
     displayName: 分类
+  note.task_project:
+    displayName: 项目
   note.task_people:
     displayName: 和谁有关
   note.task_next:
@@ -33,6 +35,7 @@ views:
       - task_due
       - formula.还剩天数
       - task_area
+      - task_project
       - task_people
       - task_next
     sort:
@@ -68,6 +71,24 @@ views:
       - task_status
       - task_due
       - task_next
+  - type: table
+    name: 按项目
+    columnSize:
+      note.task_due: 120
+    filters:
+      and:
+        - task_project.isEmpty() == false
+    groupBy:
+      property: task_project
+      direction: ASC
+    order:
+      - file.name
+      - task_status
+      - task_due
+      - task_next
+    sort:
+      - property: task_due
+        direction: ASC
   - type: table
     name: 全部
     columnSize:
