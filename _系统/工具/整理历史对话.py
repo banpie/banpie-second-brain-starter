@@ -3,26 +3,32 @@
 
 只读不改原记录；摘录写到一个临时文件夹，用完由 AI 删掉。
 不保存图片、附件、工具调用，只留“我说的话”和“AI 的文字回答”。
-长串数字（疑似证件号、卡号）只留末 4 位，“密码：xxx”会被遮住。
+长串数字（疑似证件号、卡号）只留末 4 位，“密码：xxx”和常见的密钥、令牌会被遮住。
 
 用法：
-    python3 工具/整理历史对话.py codex                     # 本机 Codex 的历史
-    python3 工具/整理历史对话.py claude-code               # 本机 Claude Code / Claude 桌面端 Code 的历史
-    python3 工具/整理历史对话.py workbuddy                 # 本机 WorkBuddy 的历史
-    python3 工具/整理历史对话.py chatgpt  <导出包或 conversations.json>
-    python3 工具/整理历史对话.py claude-web <导出包或 conversations.json>
+    python3 _系统/工具/整理历史对话.py codex --count             # 先只报数：多少段、在哪些文件夹、什么时间，不写任何文件
+    python3 _系统/工具/整理历史对话.py codex                     # 本机 Codex 的历史
+    python3 _系统/工具/整理历史对话.py claude-code               # 本机 Claude Code / Claude 桌面端 Code 的历史
+    python3 _系统/工具/整理历史对话.py workbuddy                 # 本机 WorkBuddy 的历史
+    python3 _系统/工具/整理历史对话.py chatgpt  <导出包或 conversations.json>
+    python3 _系统/工具/整理历史对话.py claude-web <导出包或 conversations.json>
 可选参数：
     --path <文件夹>   不用默认位置时指定历史记录所在文件夹
     --days 90         只看最近多少天（默认 90）
     --out <文件夹>    摘录放哪（默认系统临时目录下的“第二大脑-历史摘录/<来源>”，不同来源互不覆盖）
     --skip <文件夹>   跳过在这个文件夹里进行的对话（默认跳过第二大脑自己）
+    --only <关键词>   只要“当时所在文件夹”里含这个词的对话（可写多次）
+    --count           只报数，不整理
+    --clean           删掉整个“第二大脑-历史摘录”文件夹后退出（用完一定要跑一次）
 """
 import argparse
 import datetime as dt
 import json
 import pathlib
 import re
+import shutil
 import tempfile
+from collections import Counter
 import zipfile
 
 HOME = pathlib.Path.home()
@@ -31,11 +37,18 @@ DEFAULT_DIRS = {
     "claude-code": HOME / ".claude" / "projects",
     "workbuddy": HOME / ".workbuddy" / "projects",
 }
-SECOND_BRAIN = pathlib.Path(__file__).resolve().parent.parent
+SECOND_BRAIN = pathlib.Path(__file__).resolve().parent.parent.parent
+BASE_OUT = pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录"
 MAX_CHARS = 1500
 
 LONG_NUM = re.compile(r"(?<![0-9A-Za-z])([0-9A-Za-z]{5,})([0-9]{4})(?![0-9A-Za-z])")
 PASSWORD = re.compile(r"(密码|口令|password|passwd|pwd)(\s*(?:[:：=]|是|为)\s*)([!-~]+)", re.I)
+SECRETS = re.compile(
+    r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}"
+    r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|Bearer\s+[A-Za-z0-9._-]{16,})"
+)
+KEYWORD = re.compile(r"(api[_-]?key|token|secret|access[_-]?key|cookie|验证码|密钥|令牌)(\s*(?:[:：=]|是|为)\s*)([!-~]{6,})", re.I)
 NOISE = re.compile(r"^\s*(<[a-z_-]+[ >]|# AGENTS\.md|<environment_context|<user_instructions|<system-reminder|<command-)", re.I)
 
 
@@ -47,6 +60,8 @@ def clean(text: str) -> str:
         return "*" * len(body) + m.group(2)
 
     text = PASSWORD.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
+    text = KEYWORD.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
+    text = SECRETS.sub("（密钥已遮住）", text)
     text = LONG_NUM.sub(mask, text)
     text = text.strip()
     if len(text) > MAX_CHARS:
@@ -181,13 +196,29 @@ NAMES = {"codex": "Codex", "claude-code": "Claude Code", "workbuddy": "WorkBuddy
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="整理历史 AI 对话为摘录")
-    ap.add_argument("source", choices=sorted(NAMES))
+    ap.add_argument("source", nargs="?", choices=sorted(NAMES))
     ap.add_argument("export", nargs="?", help="网页版导出包（zip）或 conversations.json")
     ap.add_argument("--path")
     ap.add_argument("--days", type=int, default=90)
     ap.add_argument("--out")
     ap.add_argument("--skip", default=str(SECOND_BRAIN))
+    ap.add_argument("--only", action="append", default=[])
+    ap.add_argument("--count", action="store_true")
+    ap.add_argument("--clean", action="store_true")
     args = ap.parse_args()
+
+    if args.clean:
+        if BASE_OUT.exists():
+            shutil.rmtree(BASE_OUT)
+        print("临时整理的聊天摘录已经删掉了。")
+        return 0
+    if not args.source:
+        ap.error("要写来源，例如 codex、claude-code、workbuddy")
+    # 上次中途断了留下的旧摘录（超过 1 天），先清掉
+    if BASE_OUT.exists():
+        for sub in BASE_OUT.iterdir():
+            if (dt.datetime.now().timestamp() - sub.stat().st_mtime) > 86400:
+                shutil.rmtree(sub, ignore_errors=True) if sub.is_dir() else sub.unlink()
 
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
     skip = str(pathlib.Path(args.skip).resolve())
@@ -207,10 +238,13 @@ def main() -> int:
         data = load_export(pathlib.Path(src).expanduser())
         convs = from_chatgpt(data) if args.source == "chatgpt" else from_claude_web(data)
 
-    out = pathlib.Path(args.out).expanduser() if args.out else pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录" / args.source
-    out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.md"):
-        old.unlink()
+    out = pathlib.Path(args.out).expanduser() if args.out else BASE_OUT / args.source
+    if not args.count:
+        out.mkdir(parents=True, exist_ok=True)
+        for old in out.glob("*.md"):
+            old.unlink()
+    folders = Counter()
+    first = last = None
 
     kept = skipped_old = skipped_self = 0
     for conv in convs:
@@ -223,11 +257,19 @@ def main() -> int:
         if conv["cwd"] and str(pathlib.Path(conv["cwd"]).resolve()).startswith(skip):
             skipped_self += 1
             continue
+        if args.only and not any(k in (conv["cwd"] or "") for k in args.only):
+            continue
         turns = [(r, clean(t)) for r, t in conv["turns"] if t.strip() and not NOISE.match(t)]
         if not any(r == "user" for r, _ in turns):
             continue
         kept += 1
         day = when.astimezone().strftime("%Y-%m-%d") if when else "日期不明"
+        if args.count:
+            folders[conv["cwd"] or "（没有记录文件夹）"] += 1
+            if when:
+                first = min(first or day, day)
+                last = max(last or day, day)
+            continue
         title = conv["title"] or next(t for r, t in turns if r == "user")[:30].replace("\n", " ")
         lines = [f"# {title}", "", f"- 来源：{NAMES[args.source]}", f"- 日期：{day}"]
         if conv["cwd"]:
@@ -239,12 +281,20 @@ def main() -> int:
         safe = re.sub(r'[\\/:*?"<>|\n]', "_", title)[:40]
         (out / f"{day}_{kept:04d}_{safe}.md").write_text("\n".join(lines), encoding="utf-8")
 
+    if args.count:
+        print(f"最近 {args.days} 天共 {kept} 段对话（{first or '?'} 到 {last or '?'}），按当时所在文件夹：")
+        for folder, n in folders.most_common(20):
+            print(f"  {n:4d} 段  {folder}")
+        if len(folders) > 20:
+            print(f"  ……还有 {len(folders) - 20} 个文件夹")
+        print("没有写任何文件。可以用 --only <关键词> 只看某几个文件夹，用 --days 30 缩短时间。")
+        return 0
     print(f"整理了 {kept} 段对话（最近 {args.days} 天），放在：{out}")
     if skipped_old:
         print(f"更早的 {skipped_old} 段没整理；要看更早的，把 --days 调大（例如 --days {max(365, args.days * 2)}）。")
     if skipped_self:
         print(f"在第二大脑文件夹里进行的 {skipped_self} 段已跳过。")
-    print("用完请删掉整个“第二大脑-历史摘录”文件夹。")
+    print("用完请运行：python3 _系统/工具/整理历史对话.py --clean")
     return 0
 
 

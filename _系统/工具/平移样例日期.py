@@ -2,13 +2,13 @@
 """把虚构样例里的日期整体平移，让样例看起来就发生在“最近”。
 
 用法（在第二大脑文件夹里运行）：
-    python3 工具/平移样例日期.py            # 平移到以今天为基准
-    python3 工具/平移样例日期.py --check    # 只显示要平移几天，不改文件
+    python3 _系统/工具/平移样例日期.py            # 平移到以今天为基准
+    python3 _系统/工具/平移样例日期.py --check    # 只显示要平移几天，不改文件
 
 规则：
 - 只改开头属性里有 `sample: true` 的笔记，真实笔记一律不碰。
-- 基准日记在 `工具/样例基准日.txt`，平移后改成今天，所以重复运行是安全的。
-- 删掉全部样例时，把 `工具/样例基准日.txt` 一起删掉。
+- 基准日记在 `_系统/工具/样例基准日.txt`，平移后改成今天，所以重复运行是安全的。
+- 删掉全部样例时，把 `_系统/工具/样例基准日.txt` 一起删掉。
 - 笔记里所有 YYYY-MM-DD 形式的日期都加上同样的天数（含正文里的记录日期）。
 - 年份是 1900 的生日（只知道月日）不改。
 没有 Python 的电脑，AI 可以按同样规则手工修改。
@@ -18,8 +18,8 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-ANCHOR_FILE = ROOT / "工具" / "样例基准日.txt"
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+ANCHOR_FILE = ROOT / "_系统" / "工具" / "样例基准日.txt"
 DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 
 

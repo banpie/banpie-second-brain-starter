@@ -2,9 +2,16 @@ filters:
   and:
     - file.inFolder("人物")
 formulas:
+  下次生日: 'if(person_birthday.isEmpty(), null, if(date(today().format("YYYY") + "-" + date(person_birthday).format("MM-DD")) < today(), date((number(today().format("YYYY")) + 1).toString() + "-" + date(person_birthday).format("MM-DD")), date(today().format("YYYY") + "-" + date(person_birthday).format("MM-DD"))))'
+  离生日: 'if(person_birthday.isEmpty(), null, ((number(formula.下次生日) - number(today())) / 86400000).floor())'
   生日: 'if(person_birthday.isEmpty() == false, date(person_birthday).format("MM-DD"), "")'
   多久没联系: 'if(person_last_contact.isEmpty() == false, ((number(today()) - number(date(person_last_contact))) / 86400000).floor(), null)'
+  状况: 'if(person_birthday.isEmpty() == false && formula.离生日 <= 7, if(formula.离生日 == 0, "今天生日", "还有 " + formula.离生日.toString() + " 天过生日"), if(person_contact_every_days.isEmpty() == false && person_last_contact.isEmpty() == false && formula.多久没联系 >= number(person_contact_every_days), "该联系了（" + formula.多久没联系.toString() + " 天没联系）", ""))'
 properties:
+  formula.状况:
+    displayName: 状况
+  formula.离生日:
+    displayName: 离生日还有几天
   file.name:
     displayName: 称呼
   note.person_relation:
@@ -22,6 +29,15 @@ properties:
   note.person_care:
     displayName: 要留意
 views:
+  - type: table
+    name: 最近要留意的人
+    filters:
+      and:
+        - formula.状况 != ""
+    order:
+      - file.name
+      - formula.状况
+      - person_care
   - type: table
     name: 全部人
     columnSize:

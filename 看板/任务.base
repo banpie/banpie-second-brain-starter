@@ -3,6 +3,7 @@ filters:
     - file.inFolder("任务")
 formulas:
   还剩天数: 'if(task_due.isEmpty() == false, ((number(date(task_due)) - number(today())) / 86400000).floor(), null)'
+  还剩: 'if(task_due.isEmpty(), "", if(formula.还剩天数 < 0, "已过 " + (0 - formula.还剩天数).toString() + " 天", if(formula.还剩天数 == 0, "今天", "还有 " + formula.还剩天数.toString() + " 天")))'
 properties:
   file.name:
     displayName: 事情
@@ -12,6 +13,8 @@ properties:
     displayName: 截止
   formula.还剩天数:
     displayName: 还剩天数
+  formula.还剩:
+    displayName: 还剩
   note.task_area:
     displayName: 分类
   note.task_project:
@@ -21,6 +24,19 @@ properties:
   note.task_next:
     displayName: 下一步
 views:
+  - type: table
+    name: 首页
+    filters:
+      and:
+        - task_status != "已完成"
+        - task_status != "不做了"
+    order:
+      - file.name
+      - formula.还剩
+      - task_next
+    sort:
+      - property: task_due
+        direction: ASC
   - type: table
     name: 没做完的
     columnSize:
@@ -78,6 +94,8 @@ views:
     filters:
       and:
         - task_project.isEmpty() == false
+        - task_status != "已完成"
+        - task_status != "不做了"
     groupBy:
       property: task_project
       direction: ASC
