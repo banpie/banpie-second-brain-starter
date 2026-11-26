@@ -2,117 +2,122 @@ filters:
   and:
     - file.inFolder("任务")
 formulas:
-  还剩天数: 'if(task_due.isEmpty() == false, ((number(date(task_due)) - number(today())) / 86400000).floor(), null)'
-  还剩: 'if(task_due.isEmpty(), "", if(formula.还剩天数 < 0, "已过 " + (0 - formula.还剩天数).toString() + " 天", if(formula.还剩天数 == 0, "今天", "还有 " + formula.还剩天数.toString() + " 天")))'
+  还剩天数: 'if(截止日.isEmpty() == false, ((number(date(截止日)) - number(today())) / 86400000).floor(), null)'
+  还剩: 'if(截止日.isEmpty(), "", if(formula.还剩天数 < 0, "已过 " + (0 - formula.还剩天数).toString() + " 天", if(formula.还剩天数 == 0, "今天", "还有 " + formula.还剩天数.toString() + " 天")))'
 properties:
   file.name:
     displayName: 事情
-  note.task_status:
+  note.状态:
     displayName: 状态
-  note.task_due:
-    displayName: 截止
+  note.截止日:
+    displayName: 截止日
   formula.还剩天数:
     displayName: 还剩天数
   formula.还剩:
     displayName: 还剩
-  note.task_area:
+  note.分类:
     displayName: 分类
-  note.task_project:
+  note.项目:
     displayName: 项目
-  note.task_people:
+  note.和谁有关:
     displayName: 和谁有关
-  note.task_next:
+  note.下一步:
     displayName: 下一步
 views:
   - type: table
     name: 首页
+    columnSize:
+      file.name: 180
+      formula.还剩: 96
     filters:
       and:
-        - task_status != "已完成"
-        - task_status != "不做了"
+        - 状态 != "已完成"
+        - 状态 != "不做了"
     order:
       - file.name
       - formula.还剩
-      - task_next
+      - 下一步
     sort:
-      - property: task_due
+      - property: 截止日
         direction: ASC
   - type: table
     name: 没做完的
     columnSize:
-      note.task_due: 120
+      note.截止日: 120
     filters:
       and:
-        - task_status != "已完成"
-        - task_status != "不做了"
+        - 状态 != "已完成"
+        - 状态 != "不做了"
     order:
       - file.name
-      - task_status
-      - task_due
+      - 状态
+      - 截止日
       - formula.还剩天数
-      - task_area
-      - task_project
-      - task_people
-      - task_next
+      - 分类
+      - 项目
+      - 和谁有关
+      - 下一步
     sort:
-      - property: task_due
+      - property: 截止日
         direction: ASC
   - type: table
     name: 已过期
     columnSize:
-      note.task_due: 120
+      note.截止日: 120
     filters:
       and:
-        - task_status != "已完成"
-        - task_status != "不做了"
-        - task_due.isEmpty() == false
-        - date(task_due) < today()
+        - 状态 != "已完成"
+        - 状态 != "不做了"
+        - 截止日.isEmpty() == false
+        - date(截止日) < today()
     order:
       - file.name
-      - task_due
+      - 截止日
       - formula.还剩天数
-      - task_next
+      - 下一步
     sort:
-      - property: task_due
+      - property: 截止日
         direction: ASC
   - type: table
     name: 按分类
     columnSize:
-      note.task_due: 120
+      note.截止日: 120
     groupBy:
-      property: task_area
+      property: 分类
       direction: ASC
     order:
       - file.name
-      - task_status
-      - task_due
-      - task_next
+      - 状态
+      - 截止日
+      - 下一步
   - type: table
     name: 按项目
     columnSize:
-      note.task_due: 120
+      file.name: 180
+      note.状态: 80
+      note.截止日: 120
     filters:
       and:
-        - task_project.isEmpty() == false
-        - task_status != "已完成"
-        - task_status != "不做了"
+        - 项目.isEmpty() == false
+        - 状态 != "已完成"
+        - 状态 != "不做了"
     groupBy:
-      property: task_project
+      property: 项目
       direction: ASC
     order:
       - file.name
-      - task_status
-      - task_due
-      - task_next
+      - 状态
+      - 截止日
+      - 下一步
     sort:
-      - property: task_due
+      - property: 截止日
         direction: ASC
   - type: table
     name: 全部
     columnSize:
-      note.task_due: 120
+      note.截止日: 120
     order:
       - file.name
-      - task_status
-      - task_due
-      - task_area
+      - 状态
+      - 截止日
+      - 分类

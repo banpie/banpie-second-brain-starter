@@ -2,11 +2,15 @@ filters:
   and:
     - file.inFolder("人物")
 formulas:
-  下次生日: 'if(person_birthday.isEmpty(), null, if(date(today().format("YYYY") + "-" + date(person_birthday).format("MM-DD")) < today(), date((number(today().format("YYYY")) + 1).toString() + "-" + date(person_birthday).format("MM-DD")), date(today().format("YYYY") + "-" + date(person_birthday).format("MM-DD"))))'
-  离生日: 'if(person_birthday.isEmpty(), null, ((number(formula.下次生日) - number(today())) / 86400000).floor())'
-  生日: 'if(person_birthday.isEmpty() == false, date(person_birthday).format("MM-DD"), "")'
-  多久没联系: 'if(person_last_contact.isEmpty() == false, ((number(today()) - number(date(person_last_contact))) / 86400000).floor(), null)'
-  状况: 'if(person_birthday.isEmpty() == false && formula.离生日 <= 7, if(formula.离生日 == 0, "今天生日", "还有 " + formula.离生日.toString() + " 天过生日"), if(person_contact_every_days.isEmpty() == false && person_last_contact.isEmpty() == false && formula.多久没联系 >= number(person_contact_every_days), "该联系了（" + formula.多久没联系.toString() + " 天没联系）", ""))'
+  生日显示: 'if(生日.isEmpty() == false, date(生日).format("MM-DD"), "")'
+  今年闰年: '(number(today().format("YYYY")) % 4 == 0 && number(today().format("YYYY")) % 100 != 0) || number(today().format("YYYY")) % 400 == 0'
+  明年闰年: '((number(today().format("YYYY")) + 1) % 4 == 0 && (number(today().format("YYYY")) + 1) % 100 != 0) || (number(today().format("YYYY")) + 1) % 400 == 0'
+  今年月日: 'if(生日.isEmpty(), "", if(date(生日).format("MM-DD") == "02-29" && formula.今年闰年 == false, "02-28", date(生日).format("MM-DD")))'
+  明年月日: 'if(生日.isEmpty(), "", if(date(生日).format("MM-DD") == "02-29" && formula.明年闰年 == false, "02-28", date(生日).format("MM-DD")))'
+  下次生日: 'if(生日.isEmpty(), null, if(date(today().format("YYYY") + "-" + formula.今年月日) < today(), date((number(today().format("YYYY")) + 1).toString() + "-" + formula.明年月日), date(today().format("YYYY") + "-" + formula.今年月日)))'
+  离生日: 'if(生日.isEmpty(), null, ((number(formula.下次生日) - number(today())) / 86400000).floor())'
+  多久没联系: 'if(上次联系.isEmpty() == false, ((number(today()) - number(date(上次联系))) / 86400000).floor(), null)'
+  状况: 'if(生日.isEmpty() == false && formula.离生日 <= 7, if(formula.离生日 == 0, "今天生日", "还有 " + formula.离生日.toString() + " 天过生日"), if(几天联系一次.isEmpty() == false && 上次联系.isEmpty() == false && formula.多久没联系 >= number(几天联系一次), "该联系了（" + formula.多久没联系.toString() + " 天没联系）", ""))'
 properties:
   formula.状况:
     displayName: 状况
@@ -14,62 +18,66 @@ properties:
     displayName: 离生日还有几天
   file.name:
     displayName: 称呼
-  note.person_relation:
+  note.关系:
     displayName: 关系
-  note.person_city:
+  note.城市:
     displayName: 城市
-  formula.生日:
+  formula.生日显示:
     displayName: 生日
-  note.person_last_contact:
+  note.上次联系:
     displayName: 上次联系
   formula.多久没联系:
     displayName: 几天没联系
-  note.person_contact_every_days:
+  note.几天联系一次:
     displayName: 几天联系一次
-  note.person_care:
+  note.要留意:
     displayName: 要留意
 views:
   - type: table
     name: 最近要留意的人
+    columnSize:
+      file.name: 100
+      formula.状况: 160
     filters:
       and:
         - formula.状况 != ""
     order:
       - file.name
       - formula.状况
-      - person_care
+      - 要留意
   - type: table
     name: 全部人
     columnSize:
-      note.person_last_contact: 120
+      note.上次联系: 120
     order:
       - file.name
-      - person_relation
-      - person_city
-      - formula.生日
-      - person_last_contact
+      - 关系
+      - 城市
+      - formula.生日显示
+      - 上次联系
       - formula.多久没联系
-      - person_care
+      - 要留意
   - type: table
     name: 该联系了
     columnSize:
-      note.person_last_contact: 120
+      note.上次联系: 120
     filters:
       and:
-        - person_contact_every_days.isEmpty() == false
-        - formula.多久没联系 >= person_contact_every_days
+        - 几天联系一次.isEmpty() == false
+        - 上次联系.isEmpty() == false
+        - formula.多久没联系 >= number(几天联系一次)
     order:
       - file.name
-      - person_relation
-      - person_last_contact
+      - 关系
+      - 上次联系
       - formula.多久没联系
-      - person_contact_every_days
+      - 几天联系一次
   - type: table
     name: 按生日月份
     order:
-      - formula.生日
+      - formula.生日显示
       - file.name
-      - person_relation
+      - 关系
     sort:
-      - property: formula.生日
+      - property: formula.生日显示
         direction: ASC

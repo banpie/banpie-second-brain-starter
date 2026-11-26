@@ -2,17 +2,17 @@ filters:
   and:
     - file.inFolder("有期限的东西")
 formulas:
-  还剩天数: 'if(deadline_expires.isEmpty() == false, ((number(date(deadline_expires)) - number(today())) / 86400000).floor(), null)'
-  还剩: 'if(deadline_expires.isEmpty(), "没写到期日", if(formula.还剩天数 < 0, "已过 " + (0 - formula.还剩天数).toString() + " 天", if(formula.还剩天数 == 0, "今天", "还有 " + formula.还剩天数.toString() + " 天")))'
-  紧急排序: 'if(deadline_expires.isEmpty(), 99999, if(formula.还剩天数 < -30, 10000 - formula.还剩天数, formula.还剩天数))'
-  提前提醒: 'if(deadline_remind_days.isEmpty() == false, number(deadline_remind_days), if(deadline_type == "证件", 90, if(deadline_type == "保单", 30, if(deadline_type == "合同", 45, if(deadline_type == "会员", 7, 30)))))'
-  状况: 'if(deadline_status == "已续" || deadline_status == "已结束", "不用管", if(deadline_expires.isEmpty(), "缺到期日", if(formula.还剩天数 < 0, "已过期", if(formula.还剩天数 <= formula.提前提醒, "快到期", "还早"))))'
+  还剩天数: 'if(到期日.isEmpty() == false, ((number(date(到期日)) - number(today())) / 86400000).floor(), null)'
+  还剩: 'if(到期日.isEmpty(), "没写到期日", if(formula.还剩天数 < 0, "已过 " + (0 - formula.还剩天数).toString() + " 天", if(formula.还剩天数 == 0, "今天", "还有 " + formula.还剩天数.toString() + " 天")))'
+  紧急排序: 'if(到期日.isEmpty(), 99999, if(formula.还剩天数 < -30, 10000 - formula.还剩天数, formula.还剩天数))'
+  提前提醒: 'if(提前提醒天数.isEmpty() == false, number(提前提醒天数), if(类型 == "证件", 90, if(类型 == "保单", 30, if(类型 == "合同", 45, if(类型 == "会员", 7, 30)))))'
+  状况: 'if(状态 == "已续" || 状态 == "已结束", "不用管", if(到期日.isEmpty(), "缺到期日", if(formula.还剩天数 < 0, "已过期", if(formula.还剩天数 <= formula.提前提醒, "快到期", "还早"))))'
 properties:
   file.name:
     displayName: 东西
-  note.deadline_type:
+  note.类型:
     displayName: 类型
-  note.deadline_expires:
+  note.到期日:
     displayName: 到期日
   formula.还剩天数:
     displayName: 还剩天数
@@ -20,13 +20,16 @@ properties:
     displayName: 还剩
   formula.状况:
     displayName: 状况
-  note.deadline_owner:
+  note.是谁的:
     displayName: 是谁的
-  note.deadline_next:
+  note.到期怎么办:
     displayName: 到期怎么办
 views:
   - type: table
     name: 首页
+    columnSize:
+      file.name: 150
+      formula.还剩: 96
     filters:
       or:
         - formula.状况 == "已过期"
@@ -35,14 +38,14 @@ views:
     order:
       - file.name
       - formula.还剩
-      - deadline_next
+      - 到期怎么办
     sort:
       - property: formula.紧急排序
         direction: ASC
   - type: table
     name: 要处理的
     columnSize:
-      note.deadline_expires: 120
+      note.到期日: 120
     filters:
       or:
         - formula.状况 == "已过期"
@@ -51,35 +54,35 @@ views:
     order:
       - file.name
       - formula.状况
-      - deadline_expires
+      - 到期日
       - formula.还剩天数
-      - deadline_owner
-      - deadline_next
+      - 是谁的
+      - 到期怎么办
     sort:
       - property: formula.紧急排序
         direction: ASC
   - type: table
     name: 按类型
     columnSize:
-      note.deadline_expires: 120
+      note.到期日: 120
     groupBy:
-      property: deadline_type
+      property: 类型
       direction: ASC
     order:
       - file.name
-      - deadline_expires
+      - 到期日
       - formula.状况
-      - deadline_owner
+      - 是谁的
   - type: table
     name: 全部按到期日
     columnSize:
-      note.deadline_expires: 120
+      note.到期日: 120
     order:
       - file.name
-      - deadline_type
-      - deadline_expires
+      - 类型
+      - 到期日
       - formula.还剩天数
       - formula.状况
     sort:
-      - property: deadline_expires
+      - property: 到期日
         direction: ASC

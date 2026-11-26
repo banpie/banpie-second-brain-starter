@@ -3,15 +3,16 @@
 
 只读不改原记录；摘录写到一个临时文件夹，用完由 AI 删掉。
 不保存图片、附件、工具调用，只留“我说的话”和“AI 的文字回答”。
-长串数字（疑似证件号、卡号）只留末 4 位，“密码：xxx”和常见的密钥、令牌会被遮住。
+自动遮住手机号、身份证号（含末位 X）、护照号、银行卡号（含空格/短横线）、
+其他长串数字（只留末 4 位）、密码、验证码和常见密钥令牌。
 
-用法：
-    python3 _系统/工具/整理历史对话.py codex --count             # 先只报数：多少段、在哪些文件夹、什么时间，不写任何文件
-    python3 _系统/工具/整理历史对话.py codex                     # 本机 Codex 的历史
-    python3 _系统/工具/整理历史对话.py claude-code               # 本机 Claude Code / Claude 桌面端 Code 的历史
-    python3 _系统/工具/整理历史对话.py workbuddy                 # 本机 WorkBuddy 的历史
-    python3 _系统/工具/整理历史对话.py chatgpt  <导出包或 conversations.json>
-    python3 _系统/工具/整理历史对话.py claude-web <导出包或 conversations.json>
+用法（先按搭建流程确认本机可用的 Python 命令；Mac 用 python3，Windows 用 python 或 py -3）：
+    <Python> _系统/工具/整理历史对话.py codex --count             # 先只报数：多少段、在哪些文件夹、什么时间，不写任何文件
+    <Python> _系统/工具/整理历史对话.py codex                     # 本机 Codex 的历史
+    <Python> _系统/工具/整理历史对话.py claude-code               # 本机 Claude Code / Claude 桌面端 Code 的历史
+    <Python> _系统/工具/整理历史对话.py workbuddy                 # 本机 WorkBuddy 的历史
+    <Python> _系统/工具/整理历史对话.py chatgpt  <导出包或 conversations.json>
+    <Python> _系统/工具/整理历史对话.py claude-web <导出包或 conversations.json>
 可选参数：
     --path <文件夹>   不用默认位置时指定历史记录所在文件夹
     --days 90         只看最近多少天（默认 90）
@@ -24,12 +25,19 @@
 import argparse
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import shutil
+import sys
 import tempfile
-from collections import Counter
 import zipfile
+from collections import Counter
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 HOME = pathlib.Path.home()
 DEFAULT_DIRS = {
@@ -41,32 +49,83 @@ SECOND_BRAIN = pathlib.Path(__file__).resolve().parent.parent.parent
 BASE_OUT = pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录"
 MAX_CHARS = 1500
 
-LONG_NUM = re.compile(r"(?<![0-9A-Za-z])([0-9A-Za-z]{5,})([0-9]{4})(?![0-9A-Za-z])")
-PASSWORD = re.compile(r"(密码|口令|password|passwd|pwd)(\s*(?:[:：=]|是|为)\s*)([!-~]+)", re.I)
+# 敏感信息脱敏规则（按先专后泛顺序执行）
+# 中文关键词（支持“密码是：xxx”“验证码123456”“登录密码abc123”“密码 123456”等，不误伤纯中文句子）
+CN_SECRET_KW = re.compile(
+    r"(密码|口令|验证码|密钥|令牌)((?:\s*(?:是|为)\s*)?[:：=]\s*|\s*(?:是|为)\s*|\s*)([!-~]{4,})"
+)
+# 英文关键词带明确赋值符号（password: xxx / token=xxx）
+EN_SECRET_ASSIGN = re.compile(
+    r"\b(password|passwd|pwd|api[_-]?key|token|secret|access[_-]?key|cookie)(\s*[:：=]\s*)([!-~]{4,})",
+    re.I,
+)
+# 英文关键词空格分隔：仅当后接词包含数字或特殊符号时遮挡（避免误伤 password reset / secret message / cookie policy）
+EN_SECRET_SPACE = re.compile(
+    r"\b(password|passwd|pwd|api[_-]?key|token|secret|access[_-]?key|cookie)(\s+)((?=[!-~]*[\d@#$%^&*_!+-])[!-~]{4,})",
+    re.I,
+)
 SECRETS = re.compile(
     r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}"
-    r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
     r"|Bearer\s+[A-Za-z0-9._-]{16,})"
 )
-KEYWORD = re.compile(r"(api[_-]?key|token|secret|access[_-]?key|cookie|验证码|密钥|令牌)(\s*(?:[:：=]|是|为)\s*)([!-~]{6,})", re.I)
-NOISE = re.compile(r"^\s*(<[a-z_-]+[ >]|# AGENTS\.md|<environment_context|<user_instructions|<system-reminder|<command-)", re.I)
+# 18 位身份证号（支持末位 X/x）
+ID_CARD = re.compile(r"(?<![0-9A-Za-z])(\d{14})(\d{3}[0-9Xx])(?![0-9A-Za-z])")
+# 带空格或短横线分隔的银行卡号（13-19 位数字，支持单/多空格或短横线）
+SPACED_CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d{4}[ -]+){2,4}\d{3,4}(?![0-9A-Za-z])")
+# 11 位中国大陆手机号（连续或 3-4-4 分隔）
+CN_MOBILE = re.compile(r"(?<![0-9A-Za-z])(1[3-9]\d)[ -]*(\d{4})[ -]*(\d{4})(?![0-9A-Za-z])")
+# 中国普通护照号（E/G 开头共 9 位，避免误伤 S10001234 类序列号；带“护照”语境时也覆盖 D/S/P）
+CN_PASSPORT_CTX = re.compile(r"(护照(?:号|号码)?\s*(?:[:：=]|是|为)?\s*)([EGDSP][A-Z0-9]\d{3})(\d{4})(?![0-9A-Za-z])")
+CN_PASSPORT = re.compile(r"(?<![0-9A-Za-z])([EG][A-Z0-9]\d{3})(\d{4})(?![0-9A-Za-z])")
+# 其他长串证件/卡/保单号（至少 12 位含 8 个以上前导数字，只留末 4 位）
+LONG_NUM = re.compile(r"(?<![0-9A-Za-z])([0-9A-Za-z]{8,})([0-9]{4})(?![0-9A-Za-z])")
+
+NOISE = re.compile(
+    r"^\s*(<[a-z_-]+[ >]|# AGENTS\.md|<environment_context|<user_instructions|<system-reminder|<command-)",
+    re.I,
+)
 
 
 def clean(text: str) -> str:
-    def mask(m: re.Match) -> str:
+    def mask_spaced_card(m: re.Match) -> str:
+        digits = re.sub(r"[^0-9]", "", m.group(0))
+        if not (13 <= len(digits) <= 19):
+            return m.group(0)
+        return "*" * (len(digits) - 4) + digits[-4:]
+
+    def mask_long(m: re.Match) -> str:
         body = m.group(1)
         if sum(ch.isdigit() for ch in body) < 8:  # 普通单词、日期、金额不遮
             return m.group(0)
         return "*" * len(body) + m.group(2)
 
-    text = PASSWORD.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
-    text = KEYWORD.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
+    text = CN_SECRET_KW.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
+    text = EN_SECRET_ASSIGN.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
+    text = EN_SECRET_SPACE.sub(lambda m: m.group(1) + m.group(2) + "（已遮住）", text)
     text = SECRETS.sub("（密钥已遮住）", text)
-    text = LONG_NUM.sub(mask, text)
+    text = ID_CARD.sub(lambda m: "*" * 14 + m.group(2), text)
+    text = SPACED_CARD.sub(mask_spaced_card, text)
+    text = CN_MOBILE.sub(lambda m: "*" * 7 + m.group(3), text)
+    text = CN_PASSPORT_CTX.sub(lambda m: m.group(1) + "*" * 5 + m.group(3), text)
+    text = CN_PASSPORT.sub(lambda m: "*" * 5 + m.group(2), text)
+    text = LONG_NUM.sub(mask_long, text)
     text = text.strip()
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS] + "……（后面省略）"
     return text
+
+
+def is_same_or_under(cwd: str, skip: str) -> bool:
+    if not cwd:
+        return False
+    try:
+        resolved = str(pathlib.Path(cwd).resolve())
+        skip_resolved = str(pathlib.Path(skip).resolve())
+    except OSError:
+        resolved = cwd
+        skip_resolved = skip
+    return resolved == skip_resolved or resolved.startswith(skip_resolved + os.sep)
 
 
 def parse_time(value):
@@ -152,12 +211,28 @@ def from_workbuddy(path: pathlib.Path):
 def load_export(path: pathlib.Path):
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as zf:
-            name = next((n for n in zf.namelist() if n.endswith("conversations.json")), None)
-            if not name:
+            names = sorted(
+                n for n in zf.namelist()
+                if pathlib.PurePosixPath(n).name.startswith("conversations") and n.endswith(".json")
+            )
+            if not names:
                 raise SystemExit("压缩包里没找到 conversations.json，确认是不是官方导出包。")
-            return json.loads(zf.read(name).decode("utf-8"))
+            merged = []
+            for n in names:
+                part = json.loads(zf.read(n).decode("utf-8"))
+                if isinstance(part, list):
+                    merged.extend(part)
+            return merged
     if path.is_dir():
-        path = path / "conversations.json"
+        files = sorted(path.glob("conversations*.json"))
+        if not files:
+            raise SystemExit("文件夹里没找到 conversations.json，确认是不是官方导出包解压后的目录。")
+        merged = []
+        for f in files:
+            part = json.loads(f.read_text(encoding="utf-8"))
+            if isinstance(part, list):
+                merged.extend(part)
+        return merged
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -254,7 +329,7 @@ def main() -> int:
         if when and when < since:
             skipped_old += 1
             continue
-        if conv["cwd"] and str(pathlib.Path(conv["cwd"]).resolve()).startswith(skip):
+        if is_same_or_under(conv["cwd"], skip):
             skipped_self += 1
             continue
         if args.only and not any(k in (conv["cwd"] or "") for k in args.only):
@@ -281,6 +356,7 @@ def main() -> int:
         safe = re.sub(r'[\\/:*?"<>|\n]', "_", title)[:40]
         (out / f"{day}_{kept:04d}_{safe}.md").write_text("\n".join(lines), encoding="utf-8")
 
+    py_cmd = pathlib.Path(sys.executable).name or "python"
     if args.count:
         print(f"最近 {args.days} 天共 {kept} 段对话（{first or '?'} 到 {last or '?'}），按当时所在文件夹：")
         for folder, n in folders.most_common(20):
@@ -294,7 +370,7 @@ def main() -> int:
         print(f"更早的 {skipped_old} 段没整理；要看更早的，把 --days 调大（例如 --days {max(365, args.days * 2)}）。")
     if skipped_self:
         print(f"在第二大脑文件夹里进行的 {skipped_self} 段已跳过。")
-    print("用完请运行：python3 _系统/工具/整理历史对话.py --clean")
+    print(f"用完请运行：{py_cmd} _系统/工具/整理历史对话.py --clean")
     return 0
 
 
