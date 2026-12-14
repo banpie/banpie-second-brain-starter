@@ -1,0 +1,67 @@
+filters:
+  and:
+    - file.inFolder("01_效率/项目OS")
+properties:
+  file.name:
+    displayName: 项目
+  note.状态:
+    displayName: 状态
+  note.当前阶段:
+    displayName: 当前阶段
+  note.关联目标:
+    displayName: 关联目标
+  note.完成标准:
+    displayName: 完成标准
+  note.截止日:
+    displayName: 截止日
+  note.下一步:
+    displayName: 下一步
+views:
+  - type: table
+    name: 首页
+    columnSize:
+      file.name: 170
+      note.状态: 76
+      note.当前阶段: 120
+    filters:
+      or:
+        - 状态 == "进行中"
+        - 状态 == "规划中"
+        - 状态 == "暂停"
+    order:
+      - file.name
+      - 状态
+      - 当前阶段
+      - 下一步
+    sort:
+      - property: 截止日
+        direction: ASC
+  - type: table
+    name: 进行中
+    columnSize:
+      note.截止日: 120
+    filters:
+      and:
+        - 状态 == "进行中"
+    order:
+      - file.name
+      - 当前阶段
+      - 截止日
+      - 关联目标
+      - 下一步
+    sort:
+      - property: 截止日
+        direction: ASC
+  - type: table
+    name: 全部
+    columnSize:
+      note.截止日: 120
+    order:
+      - file.name
+      - 状态
+      - 当前阶段
+      - 截止日
+      - 完成标准
+    sort:
+      - property: 状态
+        direction: ASC

@@ -1,0 +1,96 @@
+filters:
+  and:
+    - file.inFolder("06_资源/到期OS")
+formulas:
+  还剩天数: 'if(到期日.isEmpty() == false, ((number(date(到期日)) - number(today())) / 86400000).floor(), null)'
+  精度标: 'if(到期日精度 == "仅知月份", "（估）", "")'
+  还剩: 'if(到期日.isEmpty(), "没写到期日", if(formula.还剩天数 < 0, "已过 " + (0 - formula.还剩天数).toString() + " 天" + formula.精度标, if(formula.还剩天数 == 0, "今天" + formula.精度标, "还有 " + formula.还剩天数.toString() + " 天" + formula.精度标)))'
+  紧急排序: 'if(到期日.isEmpty(), 99999, if(formula.还剩天数 < -30, 10000 - formula.还剩天数, formula.还剩天数))'
+  提前提醒: 'if(提前提醒天数.isEmpty() == false, number(提前提醒天数), if(类型 == "证件", 90, if(类型 == "保单", 30, if(类型 == "合同", 45, if(类型 == "会员", 7, 30)))))'
+  状况: 'if(状态 != "有效", "不用管", if(到期日.isEmpty(), "缺到期日", if(formula.还剩天数 < 0, "已过期", if(formula.还剩天数 <= formula.提前提醒, "快到期", "还早"))))'
+properties:
+  file.name:
+    displayName: 物品 / 事项
+  note.类型:
+    displayName: 类型
+  note.到期日:
+    displayName: 到期日
+  note.到期日精度:
+    displayName: 精度
+  note.状态:
+    displayName: 状态
+  formula.还剩天数:
+    displayName: 还剩天数
+  formula.还剩:
+    displayName: 还剩
+  formula.状况:
+    displayName: 状况
+  note.是谁的:
+    displayName: 是谁的
+  note.到期怎么办:
+    displayName: 到期怎么办
+views:
+  - type: table
+    name: 首页
+    columnSize:
+      file.name: 150
+      formula.还剩: 108
+    filters:
+      or:
+        - formula.状况 == "已过期"
+        - formula.状况 == "快到期"
+        - formula.状况 == "缺到期日"
+    order:
+      - file.name
+      - formula.还剩
+      - 到期怎么办
+    sort:
+      - property: formula.紧急排序
+        direction: ASC
+  - type: table
+    name: 要处理的
+    columnSize:
+      note.到期日: 120
+    filters:
+      or:
+        - formula.状况 == "已过期"
+        - formula.状况 == "快到期"
+        - formula.状况 == "缺到期日"
+    order:
+      - file.name
+      - formula.状况
+      - 到期日
+      - 到期日精度
+      - formula.还剩天数
+      - 是谁的
+      - 到期怎么办
+    sort:
+      - property: formula.紧急排序
+        direction: ASC
+  - type: table
+    name: 按类型
+    columnSize:
+      note.到期日: 120
+    groupBy:
+      property: 类型
+      direction: ASC
+    order:
+      - file.name
+      - 到期日
+      - 状态
+      - formula.状况
+      - 是谁的
+  - type: table
+    name: 全部按到期日
+    columnSize:
+      note.到期日: 120
+    order:
+      - file.name
+      - 类型
+      - 到期日
+      - 到期日精度
+      - 状态
+      - formula.状况
+    sort:
+      - property: 到期日
+        direction: ASC

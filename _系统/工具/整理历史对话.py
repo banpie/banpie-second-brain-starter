@@ -1,28 +1,33 @@
 #!/usr/bin/env python3
-"""把历史 AI 对话整理成好读的摘录与精简总览，供 AI 一次读完并挑出要记进第二大脑的事。
+"""把历史 AI 对话整理成脱敏摘录与精简总览，供 AI 快速读取并挑出要记进第二大脑的事。
 
-只读不改原记录；摘录写到一个临时文件夹，用完由 AI 删掉。
-不保存图片、附件、工具调用，只留“我说的话”和“AI 的文字回答”。
-自动遮住手机号、身份证号（含末位 X）、护照号、银行卡号（含空格/短横线）、
-其他长串数字（只留末 4 位）、密码、验证码和常见密钥令牌。
+安全与隐私说明：
+- 只读不改原记录；每次运行在目标目录下新建独立临时子目录（绝不清空目录内已有用户文件）。
+- 正式第二大脑笔记里不保存聊天原文；本工具仅在临时目录生成脱敏摘录供本次提取，用完按批次清理。
+- 对标题、文件名、位置路径、正文与总览均执行脱敏：尽力遮住手机号、身份证号（含末位 X）、
+  护照号、银行卡号（含空格/短横线）、其他长串数字（只留末 4 位）、中英文密码/口令、验证码和常见密钥令牌。
+  注：规则尽力遮蔽但不保证 100% 零遗漏，确认入库前请人工复核，勿存放敏感全号与密码。
+- `--count` 阶段严格只读元数据（不读取或处理对话正文、不执行任何写入或清理操作）。
 
 用法（先按搭建流程确认本机可用的 Python 命令；Mac 用 python3，Windows 用 python 或 py -3）：
-    <Python> _系统/工具/整理历史对话.py codex --count             # 先只报数：多少段、在哪些文件夹、什么时间，不写任何文件
-    <Python> _系统/工具/整理历史对话.py codex                     # 本机 Codex 的历史
-    <Python> _系统/工具/整理历史对话.py claude-code               # 本机 Claude Code / Claude 桌面端 Code 的历史
-    <Python> _系统/工具/整理历史对话.py workbuddy                 # 本机 WorkBuddy 的历史
-    <Python> _系统/工具/整理历史对话.py antigravity               # 本机 Antigravity（含独立版与 T3 Code 里的记录）
+    <Python> _系统/工具/整理历史对话.py codex --count
+    <Python> _系统/工具/整理历史对话.py codex
+    <Python> _系统/工具/整理历史对话.py claude-code
+    <Python> _系统/工具/整理历史对话.py workbuddy
+    <Python> _系统/工具/整理历史对话.py antigravity
     <Python> _系统/工具/整理历史对话.py chatgpt  <导出包或 conversations.json>
     <Python> _系统/工具/整理历史对话.py claude-web <导出包或 conversations.json>
 可选参数：
-    --path <文件夹>   不用默认位置时指定历史记录所在文件夹
-    --days 90         只看最近多少天（默认 90）
-    --limit 40        最多整理最近多少段对话进精简总览（默认 40）
-    --out <文件夹>    摘录放哪（默认系统临时目录下的“第二大脑-历史摘录/<来源>”，不同来源互不覆盖）
-    --skip <文件夹>   跳过在这个文件夹里进行的对话（默认跳过第二大脑自己）
-    --only <关键词>   只要“当时所在文件夹”里含这个词的对话（可写多次）
-    --count           只报数，不整理
-    --clean           删掉整个“第二大脑-历史摘录”文件夹后退出（用完一定要跑一次）
+    --path <文件夹>     不用默认位置时指定历史记录所在文件夹
+    --days 90           只看最近多少天（默认 90）
+    --limit 40          本次最多整理多少段对话（默认 40）
+    --offset 0          跳过最新 N 段匹配对话，用于分批继续导入（默认 0）
+    --out <文件夹>      临时子目录的父目录（默认系统临时目录下的“第二大脑-历史摘录/<来源>”）
+    --skip <文件夹>     跳过在这个文件夹里进行的对话（默认跳过第二大脑自己）
+    --only <关键词>     只要“当时所在文件夹”里含这个词的对话（可写多次）
+    --count             只统计数量与分布（仅读元数据，零写入零删除）
+    --clean             清理带本脚本标记的临时摘录批次（建议配合 --run-dir 只删本次批次）
+    --run-dir <文件夹>  配合 --clean 使用，仅精准清理指定的单个临时批次目录
 """
 import argparse
 import datetime as dt
@@ -30,6 +35,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -53,17 +59,23 @@ ANTIGRAVITY_SOURCES = [
 ]
 SECOND_BRAIN = pathlib.Path(__file__).resolve().parent.parent.parent
 BASE_OUT = pathlib.Path(tempfile.gettempdir()) / "第二大脑-历史摘录"
+RUN_MARKER = ".second_brain_temp_run"
 MAX_CHARS = 1500
 DIGEST_MAX_TOTAL = 18000
 DIGEST_USER_CHARS = 180
 DIGEST_AI_CHARS = 120
 
 # 敏感信息脱敏规则（按先专后泛顺序执行）
+# 支持：密码:abc / 密码："假口令甲乙" / 密码是我的中文秘密99 / 口令 春天测试 / 验证码 123456
 CN_SECRET_KW = re.compile(
-    r"(密码|口令|验证码|密钥|令牌)((?:\s*(?:是|为)\s*)?[:：=]\s*|\s*(?:是|为)\s*|\s*)([!-~]{4,})"
+    r"(密码|口令|验证码|密钥|令牌)"
+    r"((?:\s*(?:是|为)\s*)?[:：=]\s*|\s*(?:是|为)\s*|\s+)"
+    r"([\"'“”‘’「」『』]?)"
+    r"([^\s，。！？、；;\"'“”‘’「」『』<>()（）【】]{2,32})"
+    r"([\"'“”‘’「」『』]?)"
 )
 EN_SECRET_ASSIGN = re.compile(
-    r"\b(password|passwd|pwd|api[_-]?key|token|secret|access[_-]?key|cookie)(\s*[:：=]\s*)([!-~]{4,})",
+    r"\b(password|passwd|pwd|api[_-]?key|token|secret|access[_-]?key|cookie)(\s*[:：=]\s*)([\"']?)([!-~]{4,})([\"']?)",
     re.I,
 )
 EN_SECRET_SPACE = re.compile(
@@ -97,6 +109,9 @@ AGY_TAG_WRAP = re.compile(r"</?(?:USER_REQUEST|user_request)>", re.I)
 
 
 def clean(text: str, limit: int = MAX_CHARS) -> str:
+    if not text:
+        return ""
+
     def mask_spaced_card(m: re.Match) -> str:
         digits = re.sub(r"[^0-9]", "", m.group(0))
         if not (13 <= len(digits) <= 19):
@@ -120,7 +135,7 @@ def clean(text: str, limit: int = MAX_CHARS) -> str:
     text = CN_PASSPORT.sub(lambda m: "*" * 5 + m.group(2), text)
     text = LONG_NUM.sub(mask_long, text)
     text = text.strip()
-    if len(text) > limit:
+    if limit and len(text) > limit:
         text = text[:limit] + "……（后面省略）"
     return text
 
@@ -186,55 +201,71 @@ def strip_antigravity_user(text: str) -> str:
     return text
 
 
-# ---------- 各家格式 ----------
+# ---------- 各家格式（count_only=True 严格只读元数据，不读正文） ----------
 
-def from_codex(path: pathlib.Path):
-    conv = {"title": "", "time": None, "cwd": "", "turns": []}
+def from_codex(path: pathlib.Path, count_only: bool = False):
+    conv = {"title": "", "time": None, "cwd": "", "turns": [], "has_meta": False}
     for d in read_jsonl(path):
         p = d.get("payload") if isinstance(d.get("payload"), dict) else {}
         if d.get("type") == "session_meta":
             conv["cwd"] = p.get("cwd", "")
             conv["time"] = parse_time(p.get("timestamp") or d.get("timestamp"))
-        elif d.get("type") == "response_item" and p.get("type") == "message" and p.get("role") in ("user", "assistant"):
+            conv["has_meta"] = True
+            if count_only:
+                break
+        elif not count_only and d.get("type") == "response_item" and p.get("type") == "message" and p.get("role") in ("user", "assistant"):
             for t in texts_of(p.get("content")):
                 conv["turns"].append((p["role"], t))
+        elif count_only and d.get("type") == "response_item" and p.get("type") == "message" and p.get("role") == "user":
+            conv["has_meta"] = True
+            break
     conv["time"] = conv["time"] or parse_time(path.stat().st_mtime)
     return conv
 
 
-def from_claude_code(path: pathlib.Path):
-    conv = {"title": "", "time": None, "cwd": "", "turns": []}
+def from_claude_code(path: pathlib.Path, count_only: bool = False):
+    conv = {"title": "", "time": None, "cwd": "", "turns": [], "has_meta": False}
     for d in read_jsonl(path):
-        if d.get("type") == "summary" and d.get("summary"):
+        if not count_only and d.get("type") == "summary" and d.get("summary"):
             conv["title"] = conv["title"] or d["summary"]
         if d.get("type") not in ("user", "assistant") or d.get("isMeta") or d.get("isSidechain"):
             continue
         conv["cwd"] = conv["cwd"] or d.get("cwd", "")
         conv["time"] = conv["time"] or parse_time(d.get("timestamp"))
-        msg = d.get("message") if isinstance(d.get("message"), dict) else {}
-        for t in texts_of(msg.get("content"), kinds=("text",)):
-            conv["turns"].append((d["type"], t))
+        if count_only:
+            if d.get("type") == "user":
+                conv["has_meta"] = True
+                break
+        else:
+            msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+            for t in texts_of(msg.get("content"), kinds=("text",)):
+                conv["turns"].append((d["type"], t))
     conv["time"] = conv["time"] or parse_time(path.stat().st_mtime)
     return conv
 
 
-def from_workbuddy(path: pathlib.Path):
-    conv = {"title": "", "time": None, "cwd": "", "turns": []}
+def from_workbuddy(path: pathlib.Path, count_only: bool = False):
+    conv = {"title": "", "time": None, "cwd": "", "turns": [], "has_meta": False}
     for d in read_jsonl(path):
-        if d.get("type") == "ai-title" and d.get("aiTitle"):
+        if not count_only and d.get("type") == "ai-title" and d.get("aiTitle"):
             conv["title"] = d["aiTitle"]
         if d.get("type") != "message" or d.get("role") not in ("user", "assistant"):
             continue
         conv["cwd"] = conv["cwd"] or d.get("cwd", "")
         conv["time"] = conv["time"] or parse_time(d.get("timestamp"))
-        for t in texts_of(d.get("content")):
-            conv["turns"].append((d["role"], t))
+        if count_only:
+            if d.get("role") == "user":
+                conv["has_meta"] = True
+                break
+        else:
+            for t in texts_of(d.get("content")):
+                conv["turns"].append((d["role"], t))
     conv["time"] = conv["time"] or parse_time(path.stat().st_mtime)
     return conv
 
 
 def from_antigravity(path: pathlib.Path, label: str = "Antigravity", count_only: bool = False):
-    conv = {"title": "", "time": None, "cwd": label, "turns": []}
+    conv = {"title": "", "time": None, "cwd": label, "turns": [], "has_meta": False}
     src_path = path
     if not count_only:
         full_path = path.with_name("transcript_full.jsonl")
@@ -242,13 +273,15 @@ def from_antigravity(path: pathlib.Path, label: str = "Antigravity", count_only:
             src_path = full_path
     for d in read_jsonl(src_path):
         kind = d.get("type")
-        if kind == "USER_INPUT" and isinstance(d.get("content"), str):
+        if kind == "USER_INPUT":
             conv["time"] = conv["time"] or parse_time(d.get("created_at"))
-            cleaned = strip_antigravity_user(d["content"])
-            if cleaned:
-                conv["turns"].append(("user", cleaned))
-                if count_only:
-                    break
+            if count_only:
+                conv["has_meta"] = True
+                break
+            if isinstance(d.get("content"), str):
+                cleaned = strip_antigravity_user(d["content"])
+                if cleaned and not NOISE.match(cleaned):
+                    conv["turns"].append(("user", cleaned))
         elif not count_only and kind == "PLANNER_RESPONSE" and isinstance(d.get("content"), str):
             text = d["content"].strip()
             if text:
@@ -285,8 +318,11 @@ def load_export(path: pathlib.Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def from_chatgpt(data):
+def from_chatgpt(data, count_only: bool = False):
     for c in data:
+        if count_only:
+            yield {"title": "", "time": parse_time(c.get("create_time")), "cwd": "", "turns": [], "has_meta": True}
+            continue
         turns = []
         nodes = [n for n in (c.get("mapping") or {}).values() if isinstance(n, dict) and n.get("message")]
         nodes.sort(key=lambda n: n["message"].get("create_time") or 0)
@@ -299,11 +335,14 @@ def from_chatgpt(data):
             for part in content.get("parts") or []:
                 if isinstance(part, str) and part.strip():
                     turns.append((role, part))
-        yield {"title": c.get("title") or "", "time": parse_time(c.get("create_time")), "cwd": "", "turns": turns}
+        yield {"title": c.get("title") or "", "time": parse_time(c.get("create_time")), "cwd": "", "turns": turns, "has_meta": True}
 
 
-def from_claude_web(data):
+def from_claude_web(data, count_only: bool = False):
     for c in data:
+        if count_only:
+            yield {"title": "", "time": parse_time(c.get("created_at")), "cwd": "", "turns": [], "has_meta": True}
+            continue
         turns = []
         for m in c.get("chat_messages") or []:
             role = "user" if m.get("sender") == "human" else "assistant"
@@ -311,7 +350,7 @@ def from_claude_web(data):
             for t in parts:
                 if t.strip():
                     turns.append((role, t))
-        yield {"title": c.get("name") or "", "time": parse_time(c.get("created_at")), "cwd": "", "turns": turns}
+        yield {"title": c.get("name") or "", "time": parse_time(c.get("created_at")), "cwd": "", "turns": turns, "has_meta": True}
 
 
 LOCAL = {
@@ -389,14 +428,62 @@ def one_line(text: str, limit: int) -> str:
     return s
 
 
+def remove_marked_run_dir(run_dir: pathlib.Path) -> tuple[bool, str]:
+    """校验目录含本脚本批次标记后再删除，并核实删除结果。"""
+    if not run_dir.exists():
+        return False, f"目录不存在：{run_dir}"
+    if not run_dir.is_dir() or not (run_dir / RUN_MARKER).is_file():
+        return False, f"拒绝删除未带本脚本临时标记的目录：{run_dir}"
+    try:
+        shutil.rmtree(run_dir)
+    except OSError as exc:
+        return False, f"删除失败（{exc}）：{run_dir}"
+    if run_dir.exists():
+        return False, f"删除后目录仍存在：{run_dir}"
+    return True, ""
+
+
+def find_marked_run_dirs(root: pathlib.Path) -> list[pathlib.Path]:
+    if not root.exists() or not root.is_dir():
+        return []
+    found = []
+    for marker in sorted(root.rglob(RUN_MARKER)):
+        if marker.is_file() and marker.parent.name.startswith("run_"):
+            found.append(marker.parent)
+    return found
+
+
+def expire_old_marked_runs(root: pathlib.Path, max_age_seconds: int = 86400) -> None:
+    """仅在写入模式执行，只清理带本脚本标记且超时的 run_* 临时子目录。"""
+    now_ts = dt.datetime.now().timestamp()
+    for rdir in find_marked_run_dirs(root):
+        try:
+            if (now_ts - rdir.stat().st_mtime) > max_age_seconds:
+                remove_marked_run_dir(rdir)
+        except OSError:
+            continue
+
+
+def create_isolated_run_dir(parent: pathlib.Path) -> pathlib.Path:
+    """按次创建独立临时子目录，严禁清空 parent 内已有文件。"""
+    parent.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_dir = parent / f"run_{stamp}_{os.getpid()}_{secrets.token_hex(3)}"
+    run_dir.mkdir(parents=True, exist_ok=False)
+    (run_dir / RUN_MARKER).write_text(f"created={stamp}\n", encoding="utf-8")
+    return run_dir
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="整理历史 AI 对话为摘录与精简总览")
+    ap = argparse.ArgumentParser(description="整理历史 AI 对话为脱敏摘录与精简总览")
     ap.add_argument("source", nargs="?", choices=sorted(NAMES))
     ap.add_argument("export", nargs="?", help="网页版导出包（zip）或 conversations.json")
     ap.add_argument("--path")
     ap.add_argument("--days", type=int, default=90)
     ap.add_argument("--limit", type=int, default=40)
+    ap.add_argument("--offset", type=int, default=0)
     ap.add_argument("--out")
+    ap.add_argument("--run-dir", help="配合 --clean 使用，仅精准清理指定批次目录")
     ap.add_argument("--skip", default=str(SECOND_BRAIN))
     ap.add_argument("--only", action="append", default=[])
     ap.add_argument("--count", action="store_true")
@@ -404,53 +491,76 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.clean:
-        if BASE_OUT.exists():
-            shutil.rmtree(BASE_OUT)
-        print("临时整理的聊天摘录已经删掉了。")
+        if args.run_dir:
+            ok, err = remove_marked_run_dir(pathlib.Path(args.run_dir).expanduser())
+            if not ok:
+                print(err, file=sys.stderr)
+                return 1
+            print(f"已精准清理本次临时摘录批次：{args.run_dir}")
+            return 0
+        target_root = pathlib.Path(args.out).expanduser() if args.out else BASE_OUT
+        run_dirs = find_marked_run_dirs(target_root)
+        removed = 0
+        errors = []
+        for rdir in run_dirs:
+            ok, err = remove_marked_run_dir(rdir)
+            if ok:
+                removed += 1
+            else:
+                errors.append(err)
+        if errors:
+            for e in errors:
+                print(e, file=sys.stderr)
+            return 1
+        print(f"已清理 {removed} 个带标记的临时摘录批次（原目录中的其他文件未动）。")
         return 0
+
     if not args.source:
         ap.error("要写来源，例如 codex、claude-code、workbuddy、antigravity")
-    if BASE_OUT.exists():
-        for sub in BASE_OUT.iterdir():
-            if (dt.datetime.now().timestamp() - sub.stat().st_mtime) > 86400:
-                shutil.rmtree(sub, ignore_errors=True) if sub.is_dir() else sub.unlink()
+    if args.offset < 0 or args.limit < 1:
+        ap.error("--offset 不能小于 0，--limit 至少为 1")
+
+    # --count 严格只读，绝不触发任何清理或写入
+    if not args.count:
+        expire_old_marked_runs(BASE_OUT)
 
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
     mtime_cutoff = (since - dt.timedelta(days=1)).timestamp()
     skip = str(pathlib.Path(args.skip).resolve())
 
+    discovered_total = 0
     if args.source in LOCAL or args.source == "antigravity":
         entries, missing_hint = collect_local_files(args.source, args.path, mtime_cutoff, args.only)
         if entries is None:
             print(f"没找到 {NAMES[args.source]} 的历史记录（{missing_hint}）。这台电脑可能没用过它，或者它放在别处。")
             return 1
+        discovered_total = len(entries)
         if args.source == "antigravity":
             convs = (from_antigravity(p, label, count_only=args.count) for _, p, label in entries)
         else:
             parser, _ = LOCAL[args.source]
-            convs = (parser(p) for _, p, _ in entries)
+            convs = (parser(p, count_only=args.count) for _, p, _ in entries)
     else:
         src = args.export or args.path
         if not src:
             print("网页版要先导出数据，再把导出包的位置告诉我。")
             return 1
         data = load_export(pathlib.Path(src).expanduser())
-        raw = list(from_chatgpt(data) if args.source == "chatgpt" else from_claude_web(data))
+        raw = list(from_chatgpt(data, count_only=args.count) if args.source == "chatgpt" else from_claude_web(data, count_only=args.count))
+        discovered_total = len(raw)
         raw.sort(key=lambda c: c["time"].timestamp() if c["time"] else 0, reverse=True)
         convs = iter(raw)
 
-    out = pathlib.Path(args.out).expanduser() if args.out else BASE_OUT / args.source
-    if not args.count:
-        out.mkdir(parents=True, exist_ok=True)
-        for old in out.glob("*.md"):
-            old.unlink()
+    out_parent = pathlib.Path(args.out).expanduser() if args.out else BASE_OUT / args.source
+    run_dir = None if args.count else create_isolated_run_dir(out_parent)
+
     folders = Counter()
     first = last = None
-    digest_blocks = []
+    digest_detailed = []
+    digest_index_only = []
     digest_chars = 0
 
-    kept = skipped_old = skipped_self = 0
-    hit_limit = False
+    matched = written = skipped_old = skipped_self = 0
     for conv in convs:
         when = conv["time"]
         if when and when.tzinfo is None:
@@ -463,82 +573,113 @@ def main() -> int:
             continue
         if args.only and not any(k in (conv["cwd"] or "") for k in args.only):
             continue
-        turns = [(r, clean(t)) for r, t in conv["turns"] if t.strip() and not NOISE.match(t)]
-        if not any(r == "user" for r, _ in turns):
-            continue
-        kept += 1
+
         day = when.astimezone().strftime("%Y-%m-%d") if when else "日期不明"
+        safe_cwd = clean(conv["cwd"], limit=200) if conv["cwd"] else ""
+
         if args.count:
-            folders[conv["cwd"] or "（没有记录文件夹）"] += 1
+            if not conv.get("has_meta"):
+                continue
+            matched += 1
+            folders[safe_cwd or "（没有记录文件夹）"] += 1
             if when:
                 first = min(first or day, day)
                 last = max(last or day, day)
             continue
 
-        if kept > args.limit:
-            hit_limit = True
-            break
+        turns = [(r, clean(t)) for r, t in conv["turns"] if t.strip() and not NOISE.match(t)]
+        if not any(r == "user" for r, _ in turns):
+            continue
 
-        title = one_line(conv["title"] or next(t for r, t in turns if r == "user"), 40)
+        matched += 1
+        if matched <= args.offset:
+            continue
+        if written >= args.limit:
+            continue
+
+        written += 1
+        seq = args.offset + written
+        raw_title = conv["title"] or next(t for r, t in turns if r == "user")
+        title = one_line(clean(raw_title, limit=120), 40) or "无标题对话"
+
         lines = [f"# {title}", "", f"- 来源：{NAMES[args.source]}", f"- 日期：{day}"]
-        if conv["cwd"]:
-            lines.append(f"- 当时所在文件夹：{conv['cwd']}")
+        if safe_cwd:
+            lines.append(f"- 当时所在文件夹：{safe_cwd}")
         lines.append("")
         for role, text in turns:
             lines.append(("**我**：" if role == "user" else "**AI**：") + text)
             lines.append("")
-        safe = re.sub(r'[\\/:*?"<>|\n]', "_", title)[:40]
-        fname = f"{day}_{kept:04d}_{safe}.md"
-        (out / fname).write_text("\n".join(lines), encoding="utf-8")
+        safe_fname = re.sub(r'[\\/:*?"<>|\n]', "_", title)[:40] or "对话"
+        fname = f"{day}_{seq:04d}_{safe_fname}.md"
+        (run_dir / fname).write_text("\n".join(lines), encoding="utf-8")
 
-        # 顺手拼进精简总览（让 AI 一次读完，避免逐个翻文件被截断）
-        if digest_chars < DIGEST_MAX_TOTAL:
-            u_turns = [one_line(t, DIGEST_USER_CHARS) for r, t in turns if r == "user"][:4]
-            a_turns = [one_line(t, DIGEST_AI_CHARS) for r, t in turns if r == "assistant"]
-            block = [f"## {kept}. [{day}] {title}"]
-            if conv["cwd"]:
-                block.append(f"- 位置：{conv['cwd']} | 文件：`{fname}`")
-            else:
-                block.append(f"- 文件：`{fname}`")
-            for u in u_turns:
-                block.append(f"- 我：{u}")
-            if a_turns:
-                block.append(f"- AI末条：{a_turns[-1]}")
-            block.append("")
-            chunk = "\n".join(block) + "\n"
-            if digest_chars + len(chunk) <= DIGEST_MAX_TOTAL:
-                digest_blocks.append(chunk)
-                digest_chars += len(chunk)
+        # 所有写入的对话都保证出现在总览中：预算内给详细摘要，超出预算列紧凑索引行（绝不静默漏掉）
+        u_turns = [one_line(t, DIGEST_USER_CHARS) for r, t in turns if r == "user"][:4]
+        a_turns = [one_line(t, DIGEST_AI_CHARS) for r, t in turns if r == "assistant"]
+        block = [f"## {seq}. [{day}] {title}"]
+        if safe_cwd:
+            block.append(f"- 位置：{safe_cwd} | 文件：`{fname}`")
+        else:
+            block.append(f"- 文件：`{fname}`")
+        for u in u_turns:
+            block.append(f"- 我：{u}")
+        if a_turns:
+            block.append(f"- AI末条：{a_turns[-1]}")
+        block.append("")
+        chunk = "\n".join(block) + "\n"
+        if digest_chars + len(chunk) <= DIGEST_MAX_TOTAL:
+            digest_detailed.append(chunk)
+            digest_chars += len(chunk)
+        else:
+            loc = f"（{safe_cwd}）" if safe_cwd else ""
+            digest_index_only.append(f"- {seq}. [{day}] {title}{loc} → `{fname}`\n")
 
     py_cmd = pathlib.Path(sys.executable).name or "python"
     if args.count:
-        print(f"最近 {args.days} 天共 {kept} 段对话（{first or '?'} 到 {last or '?'}），按位置分布：")
+        print(f"最近 {args.days} 天共发现候选 {discovered_total} 条，匹配有效对话 {matched} 段（{first or '?'} 到 {last or '?'}），按位置分布：")
         for folder, n in folders.most_common(20):
             print(f"  {n:4d} 段  {folder}")
         if len(folders) > 20:
             print(f"  ……还有 {len(folders) - 20} 个位置")
-        print("没有写任何文件。可以用 --only <关键词> 只看某几个位置，用 --days 30 缩短时间。")
+        if args.source in ("chatgpt", "claude-web"):
+            print("说明：网页导出包需解析 JSON 结构读取会话时间元数据，未处理对话正文、零写入零删除。")
+        else:
+            print("说明：仅读取会话元数据，未读取对话正文、零写入零删除。可用 --only <关键词> 或 --days 30 缩小范围。")
         return 0
 
-    written = min(kept, args.limit)
-    digest_path = out / "00_精华总览.md"
-    more_note = "（已按上限截断，还有更早对话未展开）" if hit_limit else ""
+    remaining = max(0, matched - args.offset - written)
+    digest_path = run_dir / "00_精华总览.md"
+    index_section = ""
+    if digest_index_only:
+        index_section = (
+            "\n---\n\n"
+            f"## 其余已写入对话索引（{len(digest_index_only)} 段，因总览篇幅仅列标题，按需打开对应单篇 `.md` 查看）\n\n"
+            + "".join(digest_index_only)
+        )
     header = (
         f"# 历史对话精华总览（{NAMES[args.source]}，最近 {args.days} 天）\n\n"
-        f"- 已按时间从近到远整理最新 {written} 段{more_note}，本总览收录 {len(digest_blocks)} 段。\n"
-        f"- 敏感号码与密钥已自动遮住；如需细看某段，再打开同目录下对应文件。\n\n"
+        f"- 发现候选：{discovered_total} 条｜匹配有效对话：{matched} 段｜本次写入：{written} 段（偏移 {args.offset}）"
+        f"｜详细摘要：{len(digest_detailed)} 段｜仅索引：{len(digest_index_only)} 段｜后续未展开：{remaining} 段。\n"
+        f"- 标题、文件名、位置与正文均已尽力遮蔽常见敏感号码与密钥（不保证 100% 零遗漏，确认入库前请人工复核）。\n\n"
     )
-    digest_path.write_text(header + "".join(digest_blocks), encoding="utf-8")
+    digest_path.write_text(header + "".join(digest_detailed) + index_section, encoding="utf-8")
 
-    print(f"整理了最新 {written} 段对话（最近 {args.days} 天），放在：{out}")
+    print(
+        f"发现候选 {discovered_total} 条，匹配有效对话 {matched} 段，本次写入 {written} 段"
+        f"（总览详细摘要 {len(digest_detailed)} 段，紧凑索引 {len(digest_index_only)} 段，后续未展开 {remaining} 段）。"
+    )
+    print(f"独立临时目录：{run_dir}")
     print(f"精简总览（建议 AI 直接先读这一份）：{digest_path}")
-    if hit_limit:
-        print(f"还有更早的对话未展开；需要时可调大 --limit 或缩小 --days / --only。")
+    if digest_index_only:
+        print(f"提示：有 {len(digest_index_only)} 段已写入单篇文件并在总览末尾列出索引，清理前请按需查看或缩减 --limit 分批读取。")
+    if remaining:
+        next_offset = args.offset + written
+        print(f"如需继续下一批，可加参数：--offset {next_offset} --limit {args.limit}")
     if skipped_old:
-        print(f"更早的 {skipped_old} 段没整理；要看更早的，把 --days 调大（例如 --days {max(365, args.days * 2)}）。")
+        print(f"更早的 {skipped_old} 段未纳入；如需更早，可调大 --days（如 --days {max(365, args.days * 2)}）。")
     if skipped_self:
         print(f"在第二大脑文件夹里进行的 {skipped_self} 段已跳过。")
-    print(f"用完请运行：{py_cmd} _系统/工具/整理历史对话.py --clean")
+    print(f"用完请精准清理本次批次：{py_cmd} _系统/工具/整理历史对话.py --clean --run-dir \"{run_dir}\"")
     return 0
 
 
