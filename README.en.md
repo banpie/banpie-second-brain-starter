@@ -1,7 +1,7 @@
 ![Second Brain Starter](assets/banner.png)
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <b>English</b> · <a href="CHANGELOG.md">Changelog (v1.0.0)</a>
+  <a href="README.md">简体中文</a> | <b>English</b> · <a href="CHANGELOG.md">Changelog (v1.1.0)</a>
 </p>
 
 # Second Brain Starter (Local-First Context for AI Agents)
@@ -48,14 +48,14 @@ Web-only chat apps cannot read folders on your computer. Use any **local AI clie
 请按这个仓库的说明，在当前文件夹帮我搭一个第二大脑，然后带我放进第一批内容：https://github.com/banpie/banpie-second-brain-starter
 ```
 
-## Architecture & Key Features (v1.0.0)
+## Architecture & Key Features (v1.1.0)
 
-- **Production-Ready Numbered Domains + OS Structure from Day 1**:
+- **Complete Numbered Domains (00–06 + 99) & 14 Standard Templates from Day 1**:
   - `00_收集箱/` (Inbox)
-  - `01_效率/` (`个人档案/`, `目标OS/`, `项目OS/`, `任务OS/`)
-  - `05_生活/人物OS/` (People with automatic reverse lookups for both tasks and expiring documents)
-  - `06_资源/到期OS/` (Expiring documents/policies/contracts with accurate renewal lifecycle & month-only precision support)
-  - `_系统/` (`模板/`, `视图/`, `工具/`, and physically isolated `示例资料/`)
+  - `01_效率/` (`个人档案/`, `目标OS/`, `项目OS/`, `任务OS/`, `复盘OS/`) — **start here** (plus scheduled daily check-in) to get running in minutes
+  - `02_财务/` (`财务OS/`, `保险OS/`) · `03_创作/` (`内容OS/`, `笔记OS/`) · `04_商业/` (`合作OS/`)
+  - `05_生活/` (`人物OS/`, `健康OS/`, `娱乐旅行OS/`) · `06_资源/` (`到期OS/`, `读书OS/`, `物品OS/`) · `99_归档/`
+  - `_系统/` (`模板/` with 14 Chinese YAML templates, `视图/`, `工具/`, and physically isolated `示例资料/`)
   - `assets/` preserved at root for stable media links.
 - **True Project Management**: Dedicated project cards (`01_效率/项目OS/`) with goals, stages, completion criteria, and task reverse-lookup views — projects persist even after all tasks are completed.
 - **Physical Sample Isolation**: The fictional persona (*Ahe*) lives strictly under `_系统/示例资料/`. Production views, reverse lookups, and daily check-ins only ever read your real folders.
