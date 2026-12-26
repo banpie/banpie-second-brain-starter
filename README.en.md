@@ -14,7 +14,7 @@ For example, when you ask *"Help me plan next week"*, it replies with a schedule
 
 > Visiting parents: you didn't mention it, so I didn't schedule it yet. Just a heads-up — the task *Set up parents' medical insurance family account* is due before X/X. Want to block a weekend for it?
 
-Created by **Banpie** (`半撇`). Free, open-source (MIT), local Markdown files you fully own.
+Created by **Banpie** (`半撇`). Free, source-available ([MITNC-1.0](LICENSE), MIT + No Claude), local Markdown files you fully own.
 
 > **For AI Agents**: Read [`AGENTS.md`](AGENTS.md) and [`用户自定义规则.md`](用户自定义规则.md) first, then follow [`说明/给AI的搭建流程.md`](说明/给AI的搭建流程.md) to guide the user through setup step by step.
 
@@ -22,7 +22,7 @@ Created by **Banpie** (`半撇`). Free, open-source (MIT), local Markdown files 
 
 Web-only chat apps cannot read folders on your computer. Use any **local AI client that can open a local folder**, such as:
 
-- **Codex** (OpenAI) · **Claude** (Claude Code CLI / Desktop Code) · **Antigravity** (Google) · **T3 Code**
+- **Codex** (OpenAI) · **Antigravity** (Google) · **T3 Code**
 - **WorkBuddy** · **Doubao Desktop (Local Mode)** · **Cursor** · **Trae**
 
 **Recommended (optional)**: [Obsidian](https://obsidian.md) (free Markdown app) to view the 5-panel dashboard (`首页.md`) and Bases views (`_系统/视图/*.base`). Works completely without Obsidian too — ask your AI *"给我看看我现在都有什么"* (*"Show me my current overview"*) for the exact same 5-section plain-text dashboard.
@@ -70,4 +70,4 @@ Web-only chat apps cannot read folders on your computer. Use any **local AI clie
 
 ## License
 
-[MIT](LICENSE)
+[MITNC-1.0 (MIT + No Claude)](LICENSE)
