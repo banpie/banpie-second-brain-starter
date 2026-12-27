@@ -1,7 +1,7 @@
 ![Second Brain Starter](assets/banner.png)
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <b>English</b> · <a href="CHANGELOG.md">Changelog (v1.1.1)</a>
+  <a href="README.md">简体中文</a> | <b>English</b> · <a href="CHANGELOG.md">Changelog (v1.1.2)</a>
 </p>
 
 # Second Brain Starter (Local-First Context for AI Agents)
@@ -48,7 +48,7 @@ Web-only chat apps cannot read folders on your computer. Use any **local AI clie
 请按这个仓库的说明，在当前文件夹帮我搭一个第二大脑，然后带我放进第一批内容：https://github.com/banpie/banpie-second-brain-starter
 ```
 
-## Architecture & Key Features (v1.1.1)
+## Architecture & Key Features (v1.1.2)
 
 - **Complete Numbered Domains (00–06 + 98/99) & 14 Standard Templates from Day 1**:
   - `00_收集箱/` (Inbox)
@@ -60,6 +60,7 @@ Web-only chat apps cannot read folders on your computer. Use any **local AI clie
 - **True Project Management**: Dedicated project cards (`01_效率/项目OS/`) with goals, stages, completion criteria, and task reverse-lookup views — projects persist even after all tasks are completed.
 - **Physical Sample Isolation**: The fictional persona (*Ahe*) lives strictly under `_系统/示例资料/`. Production views, reverse lookups, and daily check-ins only ever read your real folders.
 - **Official vs. User Rules Split**: `AGENTS.md` (official rules, <16KB) is separated from `用户自定义规则.md` (your personal habits, custom OS mappings, and templates). Safe upgrades back up official files, show diffs first, and never touch your notes or custom rules.
+- **Zero-Dependency Correction, Aliases & Health Check**: Updating a changed plan or deadline overwrites the top current state and logs one line at the bottom (no duplicate cards, no stale reminders); people cards support `别名` (aliases) and fact-first prompts; answers cite note titles/dates and state gaps honestly; ask *"帮我给第二大脑做个体检"* for a read-only check of duplicates, broken links, and stale inbox items.
 - **Hardened History Import Script**: Read-only import for Codex, Claude Code, WorkBuddy, Antigravity (standalone & T3 Code), and ChatGPT/Claude web exports. `--count` reads metadata only, redaction covers titles/filenames/digests/body, and each run writes into an isolated temporary subdirectory without ever deleting existing user `.md` files.
 
 ## Privacy
